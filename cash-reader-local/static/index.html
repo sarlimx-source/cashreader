@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cash Reader</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111;color:#fff;font-family:system-ui,sans-serif;padding:20px;max-width:760px;margin:auto}
+h1{margin:0 0 4px;font-size:34px}.sub{color:#9a9a9a;margin:0 0 16px}
+.tabs{display:flex;gap:8px;margin-bottom:14px}.tabs button{flex:1}
+button,select{width:100%;padding:18px;border-radius:14px;border:1px solid #333;background:#242424;color:#fff;font-size:18px;font-weight:700;margin-top:10px}
+button.primary,.tabs button.on{background:#fff;color:#000}
+.cam{position:relative;border-radius:20px;overflow:hidden;background:#000;border:1px solid #333}
+video{display:block;width:100%;height:100%}
+.guide{position:absolute;left:8%;top:20%;width:84%;height:60%;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.tip{position:absolute;left:50%;top:10%;transform:translateX(-50%);background:#000c;padding:6px 10px;border-radius:8px;font-size:13px;white-space:nowrap}
+label{display:block;margin-top:14px}
+.card{background:#222;border-radius:18px;padding:18px;margin-top:14px}
+.row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #333;gap:12px}.row:last-child{border:0}.row span:first-child{color:#aaa}
+.ok{color:#7ee787;font-weight:700;font-size:22px}.bad{color:#ff7b72;font-weight:700;font-size:22px}
+.log{font:12px monospace;color:#aaa}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat b{display:block;font-size:28px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px}.bars div{flex:1;background:#4f8cff;border-radius:6px 6px 0 0;position:relative;min-height:2px}
+.bars small{position:absolute;top:-16px;left:0;right:0;text-align:center;font-size:11px}
+.h{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #333}.h img{width:84px;border-radius:6px}.h .t{flex:1;font-size:14px}
+.h button{width:auto;padding:8px 12px;font-size:14px;margin:0}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #333;background:#242424;color:#fff;font-size:16px}.progress-wrap{margin-top:12px}.progress-bar{height:12px;background:#2b2b2b;border:1px solid #444;border-radius:999px;overflow:hidden}.progress-fill{height:100%;width:35%;border-radius:999px;background:linear-gradient(90deg,#7ee787,#4f8cff,#7ee787);background-size:200% 100%;animation:progress-sweep 1.3s ease-in-out infinite alternate}.hide{display:none}@keyframes progress-sweep{0%{transform:translateX(-40%) scaleX(.6);background-position:0% 50%}100%{transform:translateX(120%) scaleX(1.1);background-position:100% 50%}}
+</style></head><body>
+<h1>Cash Reader</h1><p class="sub">Place one U.S. bill completely inside the guide.</p>
+<div class="tabs"><button id="t1" class="on" onclick="tab(1)">Scanner</button><button id="t2" onclick="tab(2)">Dashboard</button></div>
+
+<div id="p1">
+  <div class="cam" id="cam"><video id="v" autoplay playsinline muted></video><div class="guide"></div><div class="tip">Place entire bill inside box</div></div>
+  <button class="primary" id="scan">📷 Scan Bill</button>
+  <button id="pick">🖼️ Choose Bill Photo</button>
+  <input type="file" id="file" accept="image/*" class="hide">
+  <label>Bill side</label>
+  <select id="side" style="margin-top:6px"><option value="front">Front — serial, series and Federal Reserve</option><option value="back">Back — denomination only</option></select>
+  <button id="sw">🔄 Switch Camera</button>
+  <div id="progressWrap" class="card progress-wrap hide" aria-live="polite">
+    <div style="color:#aaa;margin-bottom:8px">OCR is processing in the background…</div>
+    <div class="progress-bar"><div class="progress-fill"></div></div>
+  </div>
+  <div id="res"></div><div class="card log" id="log">Ready.</div>
+</div>
+
+<div id="p2" class="hide">
+  <div class="grid" id="stats"></div>
+  <div class="card"><div style="color:#aaa;margin-bottom:22px">Scans — last 7 days</div><div class="bars" id="bars"></div></div>
+  <div class="card"><input id="q" placeholder="Search history (serial, $20, LOW...)" oninput="hist()"><div id="hist"></div></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);let mode="environment",stream=null;
+const log=m=>$("log").textContent=`[${new Date().toLocaleTimeString()}] ${m}`;
+function tab(n){$("p1").classList.toggle("hide",n!=1);$("p2").classList.toggle("hide",n!=2);$("t1").classList.toggle("on",n==1);$("t2").classList.toggle("on",n==2);if(n==2)dash();}
+async function cam(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:mode},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    $("v").srcObject=stream;$("v").onloadedmetadata=()=>{$("cam").style.aspectRatio=$("v").videoWidth+"/"+$("v").videoHeight};
+    const tr=stream.getVideoTracks()[0],caps=tr.getCapabilities?tr.getCapabilities():{};
+    if(caps.focusMode&&caps.focusMode.includes("continuous"))tr.applyConstraints({advanced:[{focusMode:"continuous"}]}).catch(()=>{});
+  }catch(e){log("Camera unavailable ("+e.name+"). Use localhost/HTTPS or Choose Bill Photo.")}
+}
+$("sw").onclick=()=>{mode=mode=="environment"?"user":"environment";cam()};
+$("pick").onclick=()=>$("file").click();
+$("file").onchange=e=>{if(e.target.files[0])send(e.target.files[0]);e.target.value=""};
+$("scan").onclick=()=>{
+  const v=$("v");if(!v.videoWidth)return log("Camera not ready.");
+  const W=v.videoWidth,H=v.videoHeight,c=document.createElement("canvas");
+  const sx=W*.08,sy=H*.2,sw=W*.84,sh=H*.6;c.width=sw;c.height=sh;
+  c.getContext("2d").drawImage(v,sx,sy,sw,sh,0,0,sw,sh);
+  c.toBlob(b=>send(b),"image/jpeg",.92);
+};
+function setBusy(isBusy,message="OCR is processing in the background…"){
+  const btn=$("scan");btn.disabled=isBusy;btn.textContent=isBusy?"⏳ Processing…":"📷 Scan Bill";
+  const wrap=$("progressWrap");wrap.classList.toggle("hide",!isBusy);
+  if(isBusy){log(message);$("res").innerHTML=`<div class="card"><div class="log">${message}</div></div>`;}
+}
+async function send(blob){
+  setBusy(true,"OCR is processing in the background…");
+  const f=new FormData();f.append("file",blob,"bill.jpg");f.append("side",$("side").value);
+  try{
+    const r=await fetch("/api/scan",{method:"POST",body:f});const t=await r.text();
+    log(`/api/scan response: HTTP ${r.status}, ${t.length} bytes`);
+    if(!r.ok)throw new Error(t);show(JSON.parse(t));
+  }catch(e){$("res").innerHTML=`<div class="card"><div class="bad">✗ Scan failed</div><p>${e.message}</p></div>`}
+  setBusy(false);
+}
+const yn=v=>v===null||v===undefined?"—":v?"YES":"NO";
+function show(r){
+  const rows=[["Denomination",r.denomination||"—"],["Serial",r.serial_number||"—"],["Series",r.series||"—"],
+   ["Federal Reserve",r.fed_letter?`${r.fed_letter} / ${r.fed_number}`:"—"],["District",r.district||"—"],
+   ["Serial match",yn(r.serial_match)],["Fed match",yn(r.fed_match)],
+   ["Condition",`${r.condition} (${r.condition_score})`],["Counterfeit risk",`${r.counterfeit_risk} (${r.risk_score})`],
+   ["Confidence",r.confidence]];
+  $("res").innerHTML=`<div class="card"><div class="${r.success?"ok":"bad"}">${r.success?"✓ Bill read":"✗ Could not read bill clearly"}</div>`+
+   rows.map(x=>`<div class="row"><span>${x[0]}</span><span>${x[1]}</span></div>`).join("")+
+   `<div class="log" style="margin-top:8px">Risk score is a heuristic, not proof of authenticity.</div></div>`;
+}
+async function dash(){
+  const s=await (await fetch("/api/stats")).json();
+  $("stats").innerHTML=[["Total scans",s.total],["Successful reads",s.successful],["Counterfeit alerts",s.alerts],["Most common",s.common||"—"]]
+   .map(x=>`<div class="card stat" style="margin:0"><span style="color:#aaa">${x[0]}</span><b>${x[1]}</b></div>`).join("");
+  const m=Math.max(1,...s.daily.map(d=>d.n));
+  $("bars").innerHTML=s.daily.length?s.daily.map(d=>`<div style="height:${d.n/m*100}%"><small>${d.n}</small></div>`).join(""):"<span style='color:#aaa'>No scans yet</span>";
+  hist();
+}
+async function hist(){
+  const h=await (await fetch("/api/history?q="+encodeURIComponent($("q").value))).json();
+  $("hist").innerHTML=h.map(r=>`<div class="h"><img src="/api/image/${r.id}"><div class="t"><b>${r.denomination||"?"}</b> ${r.serial_number||""}<br><span style="color:#aaa">${r.series||""} ${r.district||""} · ${r.counterfeit_risk} · ${r.ts}</span></div><button onclick="del(${r.id})">🗑</button></div>`).join("")||"<p style='color:#aaa'>Nothing yet.</p>";
+}
+async function del(id){await fetch("/api/history/"+id,{method:"DELETE"});dash()}
+cam();
+</script></body></html>
